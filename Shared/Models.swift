@@ -194,6 +194,8 @@ enum GlowLevel: String, Codable, CaseIterable, Identifiable {
 
 struct AppConfig: Codable, Equatable {
     var apiKey: String = ""
+    var userName: String = ""
+    var userClass: String = ""
     var style: WidgetStyleMode = .dark
     var accent: AccentPreset = .red
     var glowLevel: GlowLevel = .medium

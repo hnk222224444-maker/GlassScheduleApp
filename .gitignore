@@ -4,3 +4,4 @@ Payload/
 *.ipa
 *.xcodeproj
 xcuserdata/
+preview/

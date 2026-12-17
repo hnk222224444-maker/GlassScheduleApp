@@ -44,11 +44,12 @@ struct ContentView: View {
                 .tag(2)
 
             DesignSettingsTab(
+                schedule: $schedule,
                 config: $config,
                 bgImage: $bgImage,
                 selectedBgPhotoItem: $selectedBgPhotoItem
             )
-            .tabItem { Label("Дизайн", systemImage: "paintpalette.fill") }
+            .tabItem { Label("Настройки", systemImage: "gearshape.fill") }
             .tag(3)
         }
         .tint(config.accent.color)
@@ -698,18 +699,93 @@ struct RoomsAndBellsTab: View {
     }
 }
 
-// MARK: - Tab 4: Design, Blurred Photo, Glow & Personal Gemini API Key
+// MARK: - Tab 4: Settings, Profile Account, API Connection & Design
 
 struct DesignSettingsTab: View {
+    @Binding var schedule: ScheduleData
     @Binding var config: AppConfig
     @Binding var bgImage: UIImage?
     @Binding var selectedBgPhotoItem: PhotosPickerItem?
 
+    @State private var apiStatus: String = ""
+    @State private var isTestingApi = false
+    @State private var showProfileSheet = false
+    @State private var draftName = ""
+    @State private var draftClass = ""
+
     var body: some View {
         NavigationStack {
             Form {
-                Section("Фон виджета") {
-                    Picker("Стиль", selection: $config.style) {
+                // 1. Профиль / Аккаунт ученика
+                Section("Аккаунт ученика") {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            Circle()
+                                .fill(config.accent.color.opacity(0.25))
+                                .frame(width: 44, height: 44)
+                            Text(config.userName.isEmpty ? "👤" : String(config.userName.prefix(1)).uppercased())
+                                .font(.headline.bold())
+                                .foregroundStyle(.white)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(config.userName.isEmpty ? "Гость (не выполнен вход)" : config.userName)
+                                .font(.headline)
+                            Text(config.userClass.isEmpty ? "Нажми, чтобы указать имя и класс" : "Класс: \(config.userClass)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(config.userName.isEmpty ? "Войти" : "Изм.") {
+                            draftName = config.userName
+                            draftClass = config.userClass
+                            showProfileSheet = true
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+
+                    if !config.userName.isEmpty {
+                        Button("Выйти из профиля", role: .destructive) {
+                            config.userName = ""
+                            config.userClass = ""
+                        }
+                    }
+                }
+
+                // 2. Подключение API (Gemini)
+                Section("Подключение ИИ (Gemini API)") {
+                    SecureField("Вставь ключ AIza...", text: $config.apiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    HStack {
+                        Button {
+                            Task { await testApiKey() }
+                        } label: {
+                            if isTestingApi {
+                                ProgressView()
+                            } else {
+                                Label("Проверить подключение", systemImage: "checkmark.shield.fill")
+                            }
+                        }
+                        .disabled(config.apiKey.trimmingCharacters(in: .whitespaces).isEmpty || isTestingApi)
+
+                        Spacer()
+                        if !apiStatus.isEmpty {
+                            Text(apiStatus)
+                                .font(.caption.bold())
+                                .foregroundStyle(apiStatus.contains("✅") ? .green : .orange)
+                        }
+                    }
+
+                    Link(destination: URL(string: "https://aistudio.google.com/apikey")!) {
+                        Label("Получить бесплатный ключ (AI Studio)", systemImage: "arrow.up.right.square")
+                    }
+                }
+
+                // 3. Дизайн, Фон и Glow
+                Section("Фон и дизайн виджета") {
+                    Picker("Стиль фона", selection: $config.style) {
                         ForEach(WidgetStyleMode.allCases) { mode in
                             Text(mode.title).tag(mode)
                         }
@@ -726,9 +802,7 @@ struct DesignSettingsTab: View {
                             if config.style == .photo { config.style = .dark }
                         }
                     }
-                }
 
-                Section("Цвет и Glow") {
                     Picker("Цвет подсветки", selection: $config.accent) {
                         ForEach(AccentPreset.allCases) { preset in
                             Text(preset.title).tag(preset)
@@ -743,12 +817,67 @@ struct DesignSettingsTab: View {
                     .pickerStyle(.segmented)
                 }
 
-                Section("Свой API-ключ Gemini (для сканера фото)") {
-                    SecureField("AIza...", text: $config.apiKey)
-                    Link("Получить бесплатно в Google AI Studio", destination: URL(string: "https://aistudio.google.com/apikey")!)
+                // 4. Поделиться с другом
+                Section("Поделиться расписанием") {
+                    if let jsonData = try? JSONEncoder().encode(schedule),
+                       let jsonText = String(data: jsonData, encoding: .utf8) {
+                        ShareLink(item: jsonText, subject: Text("Моё расписание GlassSchedule")) {
+                            Label("Отправить расписание другу", systemImage: "square.and.arrow.up")
+                        }
+                    }
                 }
             }
-            .navigationTitle("Дизайн и API")
+            .navigationTitle("Настройки")
+            .sheet(isPresented: $showProfileSheet) {
+                NavigationStack {
+                    Form {
+                        Section("Твой профиль") {
+                            TextField("Имя (например, Макс)", text: $draftName)
+                            TextField("Класс (например, 9Б)", text: $draftClass)
+                        }
+                    }
+                    .navigationTitle("Вход в профиль")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Отмена") { showProfileSheet = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Сохранить") {
+                                config.userName = draftName.trimmingCharacters(in: .whitespaces)
+                                config.userClass = draftClass.trimmingCharacters(in: .whitespaces)
+                                showProfileSheet = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func testApiKey() async {
+        let key = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        await MainActor.run {
+            isTestingApi = true
+            apiStatus = ""
+        }
+        defer { Task { @MainActor in isTestingApi = false } }
+
+        guard let encoded = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models?key=\(encoded)") else {
+            await MainActor.run { apiStatus = "Ошибка URL" }
+            return
+        }
+
+        do {
+            let (_, resp) = try await URLSession.shared.data(from: url)
+            if let http = resp as? HTTPURLResponse, http.statusCode == 200 {
+                await MainActor.run { apiStatus = "Подключено ✅" }
+            } else {
+                await MainActor.run { apiStatus = "Ключ неверный ❌" }
+            }
+        } catch {
+            await MainActor.run { apiStatus = "Нет сети / нужен VPN" }
         }
     }
 }
