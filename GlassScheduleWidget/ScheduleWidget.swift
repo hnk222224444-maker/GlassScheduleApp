@@ -113,9 +113,11 @@ struct HomeWidgetView: View {
         let glowO = entry.config.glowLevel.opacity
 
         ZStack {
-            if let s = state {
+            if !isSmall && entry.config.widgetShowFullSchedule {
+                FullDayWidgetView(entry: entry, state: state, accent: accent, isWhite: isWhite, glowR: glowR, glowO: glowO)
+            } else if let s = state {
                 VStack(alignment: .leading, spacing: 6) {
-                    // Верхняя строка + интерактивные кнопки < > на 4x2
+                    // Верхняя строка + интерактивные кнопки (<, >, сброс на Сегодня, смена цвета Glow)
                     HStack(spacing: 4) {
                         Text(isSmall ? s.dateLabel : s.header)
                             .font(.system(size: 10.5, weight: .bold))
@@ -126,17 +128,30 @@ struct HomeWidgetView: View {
                         Spacer(minLength: 4)
 
                         if !isSmall {
-                            Text(s.dateLabel)
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.9))
-                                .lineLimit(1)
+                            Button(intent: ChangeDayOffsetIntent(delta: 0)) {
+                                Text(entry.config.widgetDayOffset == 0 ? s.dateLabel : "↩ \(s.dateLabel)")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white.opacity(0.92))
+                                    .lineLimit(1)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button(intent: CycleAccentIntent()) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(isWhite ? .white : accent)
+                                    .frame(width: 18, height: 18)
+                                    .background(accent.opacity(0.2))
+                                    .clipShape(Circle())
+                            }
+                            .buttonStyle(.plain)
 
                             Button(intent: ChangeDayOffsetIntent(delta: -1)) {
                                 Image(systemName: "chevron.left")
                                     .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.85))
+                                    .foregroundStyle(.white.opacity(0.88))
                                     .frame(width: 18, height: 18)
-                                    .background(Color.white.opacity(0.14))
+                                    .background(Color.white.opacity(0.15))
                                     .clipShape(Circle())
                             }
                             .buttonStyle(.plain)
@@ -144,9 +159,9 @@ struct HomeWidgetView: View {
                             Button(intent: ChangeDayOffsetIntent(delta: 1)) {
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.85))
+                                    .foregroundStyle(.white.opacity(0.88))
                                     .frame(width: 18, height: 18)
-                                    .background(Color.white.opacity(0.14))
+                                    .background(Color.white.opacity(0.15))
                                     .clipShape(Circle())
                             }
                             .buttonStyle(.plain)
@@ -231,47 +246,57 @@ struct HomeWidgetView: View {
                             }
                         }
 
-                        // Правая карточка «ПОТОМ» (для 4x2)
+                        // Правая интерактивная карточка «ПОТОМ» — тап разворачивает всё расписание дня!
                         if !isSmall {
                             Spacer(minLength: 0)
 
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("ПОТОМ")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.88))
+                            Button(intent: ToggleFullScheduleIntent()) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    HStack {
+                                        Text("ПОТОМ")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(.white.opacity(0.88))
+                                        Spacer()
+                                        Image(systemName: "list.bullet")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundStyle(isWhite ? .white.opacity(0.75) : accent)
+                                    }
 
-                                if s.upcoming.isEmpty {
-                                    Text("Это последний урок на сегодня")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.88))
-                                } else {
-                                    ForEach(Array(s.upcoming.prefix(3).enumerated()), id: \.offset) { idx, item in
-                                        HStack(spacing: 5) {
-                                            if idx == 0 {
-                                                RoundedRectangle(cornerRadius: 1.5)
-                                                    .fill(accent)
-                                                    .frame(width: 3, height: 22)
-                                            }
-                                            VStack(alignment: .leading, spacing: 1) {
-                                                Text(item.subject)
-                                                    .font(.system(size: idx == 0 ? 11.5 : 10.5, weight: idx == 0 ? .bold : .semibold))
-                                                    .foregroundStyle(.white)
-                                                    .lineLimit(1)
-                                                Text(item.room.isEmpty ? item.start : "\(item.start) · каб. \(item.room)")
-                                                    .font(.system(size: idx == 0 ? 10.5 : 10, weight: .semibold))
-                                                    .foregroundStyle(idx == 0 ? (isWhite ? .white : accent) : .white.opacity(0.88))
-                                                    .lineLimit(1)
+                                    if s.upcoming.isEmpty {
+                                        Text("Это последний урок на сегодня")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(.white.opacity(0.88))
+                                            .multilineTextAlignment(.leading)
+                                    } else {
+                                        ForEach(Array(s.upcoming.prefix(3).enumerated()), id: \.offset) { idx, item in
+                                            HStack(spacing: 5) {
+                                                if idx == 0 {
+                                                    RoundedRectangle(cornerRadius: 1.5)
+                                                        .fill(accent)
+                                                        .frame(width: 3, height: 22)
+                                                }
+                                                VStack(alignment: .leading, spacing: 1) {
+                                                    Text(item.subject)
+                                                        .font(.system(size: idx == 0 ? 11.5 : 10.5, weight: idx == 0 ? .bold : .semibold))
+                                                        .foregroundStyle(.white)
+                                                        .lineLimit(1)
+                                                    Text(item.room.isEmpty ? item.start : "\(item.start) · каб. \(item.room)")
+                                                        .font(.system(size: idx == 0 ? 10.5 : 10, weight: .semibold))
+                                                        .foregroundStyle(idx == 0 ? (isWhite ? .white : accent) : .white.opacity(0.88))
+                                                        .lineLimit(1)
+                                                }
                                             }
                                         }
                                     }
+                                    Spacer(minLength: 0)
                                 }
-                                Spacer(minLength: 0)
+                                .frame(width: 120, alignment: .leading)
+                                .padding(9)
+                                .background(Color.black.opacity(0.32))
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.45), lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
-                            .frame(width: 120, alignment: .leading)
-                            .padding(9)
-                            .background(Color.black.opacity(0.32))
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(accent.opacity(0.45), lineWidth: 1))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -286,6 +311,158 @@ struct HomeWidgetView: View {
         }
         .containerBackground(for: .widget) {
             WidgetBackgroundLayer(config: entry.config, bgImage: entry.bgImage)
+        }
+    }
+}
+
+// MARK: - Interactive Full Day Schedule View (opens when tapping "ПОТОМ" on widget)
+
+struct FullDayWidgetView: View {
+    let entry: ScheduleEntry
+    let state: WidgetDisplayState?
+    let accent: Color
+    let isWhite: Bool
+    let glowR: CGFloat
+    let glowO: Double
+
+    var body: some View {
+        let targetDate = Calendar.current.date(byAdding: .day, value: entry.config.widgetDayOffset, to: entry.date) ?? entry.date
+        let dayNum = ScheduleEngine.weekdayNumber(for: targetDate)
+        let lessons = ScheduleEngine.sortedLessons(in: entry.schedule, day: dayNum, onlyBefore15: entry.config.onlyBefore15)
+        let dateLabel = ScheduleEngine.formattedDate(for: targetDate)
+        let activeID = entry.config.widgetDayOffset == 0 ? state?.lesson.id : nil
+
+        VStack(alignment: .leading, spacing: 6) {
+            // Шапка с интерактивными кнопками: Назад, День, Фильтр до 15:00, < >
+            HStack(spacing: 5) {
+                Button(intent: ToggleFullScheduleIntent()) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.backward")
+                            .font(.system(size: 9, weight: .bold))
+                        Text("Назад")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(accent.opacity(0.28))
+                    .overlay(Capsule().stroke(accent.opacity(0.75), lineWidth: 0.8))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Text(dateLabel)
+                    .font(.system(size: 10.5, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+
+                Spacer(minLength: 2)
+
+                Button(intent: ToggleBefore15Intent()) {
+                    Text(entry.config.onlyBefore15 ? "до 15:00" : "все")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(entry.config.onlyBefore15 ? (isWhite ? .white : accent) : .white.opacity(0.8))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Color.white.opacity(0.14))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button(intent: ChangeDayOffsetIntent(delta: -1)) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 18, height: 18)
+                        .background(Color.white.opacity(0.15))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button(intent: ChangeDayOffsetIntent(delta: 1)) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 18, height: 18)
+                        .background(Color.white.opacity(0.15))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if lessons.isEmpty {
+                Spacer()
+                HStack {
+                    Spacer()
+                    Text("На этот день уроков нет")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.white.opacity(0.8))
+                    Spacer()
+                }
+                Spacer()
+            } else {
+                // 2 аккуратные колонки до 8 уроков
+                let leftCol = Array(lessons.prefix(4))
+                let rightCol = Array(lessons.dropFirst(4).prefix(4))
+
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(Array(leftCol.enumerated()), id: \.element.id) { idx, l in
+                            FullDayLessonRow(index: idx + 1, lesson: l, isActive: l.id == activeID, accent: accent, isWhite: isWhite, glowR: glowR, glowO: glowO)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if !rightCol.isEmpty {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(Array(rightCol.enumerated()), id: \.element.id) { idx, l in
+                                FullDayLessonRow(index: idx + 5, lesson: l, isActive: l.id == activeID, accent: accent, isWhite: isWhite, glowR: glowR, glowO: glowO)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(8)
+                .background(Color.black.opacity(0.28))
+                .overlay(RoundedRectangle(cornerRadius: 13).stroke(accent.opacity(0.35), lineWidth: 0.8))
+                .clipShape(RoundedRectangle(cornerRadius: 13))
+            }
+        }
+        .padding(12)
+    }
+}
+
+struct FullDayLessonRow: View {
+    let index: Int
+    let lesson: Lesson
+    let isActive: Bool
+    let accent: Color
+    let isWhite: Bool
+    let glowR: CGFloat
+    let glowO: Double
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if isActive {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(accent)
+                    .frame(width: 2.5, height: 18)
+            }
+            Text("\(index).")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(isActive ? (isWhite ? .white : accent) : .white.opacity(0.65))
+            Text(lesson.subject)
+                .font(.system(size: 10.5, weight: isActive ? .heavy : .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .shadow(color: isActive ? accent.opacity(glowO * 0.6) : .clear, radius: glowR * 0.5)
+            Spacer(minLength: 2)
+            Text(lesson.room.isEmpty ? lesson.start : lesson.room)
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundStyle(isActive ? (isWhite ? .white : accent) : .white.opacity(0.75))
+                .lineLimit(1)
         }
     }
 }

@@ -199,6 +199,7 @@ struct AppConfig: Codable, Equatable {
     var glowLevel: GlowLevel = .medium
     var onlyBefore15: Bool = false
     var widgetDayOffset: Int = 0 // 0 = сегодня/авто, +1..+5 = просмотр других дней кнопками < >
+    var widgetShowFullSchedule: Bool = false // true = раскрыто всё расписание дня прямо на виджете
 }
 
 // MARK: - Schedule Engine (Уроки, Перемены, "Скоро урок" за 3 мин)
