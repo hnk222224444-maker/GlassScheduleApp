@@ -712,12 +712,16 @@ struct DesignSettingsTab: View {
     @State private var showProfileSheet = false
     @State private var draftName = ""
     @State private var draftClass = ""
+    @State private var showImportSheet = false
+    @State private var importCodeDraft = ""
+    @State private var shareFeedback: String?
+    @State private var isCloudBusy = false
 
     var body: some View {
         NavigationStack {
             Form {
-                // 1. Профиль / Аккаунт ученика
-                Section("Аккаунт ученика") {
+                // 1. Аккаунт ученика + Вход через Google (Supabase)
+                Section("Аккаунт (по желанию)") {
                     HStack(spacing: 12) {
                         ZStack {
                             Circle()
@@ -728,14 +732,16 @@ struct DesignSettingsTab: View {
                                 .foregroundStyle(.white)
                         }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(config.userName.isEmpty ? "Гость (не выполнен вход)" : config.userName)
+                            Text(config.userName.isEmpty ? (config.cloudEmail.isEmpty ? "Гость" : config.cloudEmail) : config.userName)
                                 .font(.headline)
-                            Text(config.userClass.isEmpty ? "Нажми, чтобы указать имя и класс" : "Класс: \(config.userClass)")
+                            Text(config.cloudEmail.isEmpty
+                                 ? (config.userClass.isEmpty ? "Профиль не настроен" : "Класс: \(config.userClass)")
+                                 : "Google: \(config.cloudEmail)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button(config.userName.isEmpty ? "Войти" : "Изм.") {
+                        Button(config.userName.isEmpty ? "Профиль" : "Изм.") {
                             draftName = config.userName
                             draftClass = config.userClass
                             showProfileSheet = true
@@ -744,15 +750,59 @@ struct DesignSettingsTab: View {
                         .controlSize(.small)
                     }
 
-                    if !config.userName.isEmpty {
-                        Button("Выйти из профиля", role: .destructive) {
-                            config.userName = ""
-                            config.userClass = ""
+                    if config.cloudEmail.isEmpty {
+                        Button {
+                            Task { await handleGoogleSignIn() }
+                        } label: {
+                            HStack {
+                                if isCloudBusy {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: "g.circle.fill")
+                                }
+                                Text("Войти через Google (облако)")
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .disabled(isCloudBusy)
+                    } else {
+                        Button("Выйти из Google-аккаунта", role: .destructive) {
+                            config.cloudEmail = ""
+                            config.cloudAccessToken = ""
                         }
                     }
                 }
 
-                // 2. Подключение API (Gemini)
+                // 2. Обмен с друзьями (Виджет + Расписание: офлайн-код GLASS1 и облачный 6-значный код)
+                Section("Поделиться виджетом и расписанием") {
+                    if let fullCode = makeBundle(includeSchedule: true, includeDesign: true).encodeToShareCode() {
+                        ShareLink(item: fullCode, subject: Text("Мой виджет и расписание GlassSchedule")) {
+                            Label("Отправить всё (Дизайн + Расписание)", systemImage: "square.and.arrow.up.fill")
+                        }
+                    }
+
+                    if let designCode = makeBundle(includeSchedule: false, includeDesign: true).encodeToShareCode() {
+                        ShareLink(item: designCode, subject: Text("Мой дизайн виджета GlassSchedule")) {
+                            Label("Отправить только дизайн виджета", systemImage: "paintbrush.pointed.fill")
+                        }
+                    }
+
+                    Button {
+                        Task { await handleCloudPublish() }
+                    } label: {
+                        Label("Получить короткий облачный код (6 символов)", systemImage: "icloud.and.arrow.up.fill")
+                    }
+                    .disabled(isCloudBusy)
+
+                    Button {
+                        importCodeDraft = ""
+                        showImportSheet = true
+                    } label: {
+                        Label("Импортировать от друга (код GLASS1 или 6 символов)", systemImage: "square.and.arrow.down.fill")
+                    }
+                }
+
+                // 3. Подключение API (Gemini)
                 Section("Подключение ИИ (Gemini API)") {
                     SecureField("Вставь ключ AIza...", text: $config.apiKey)
                         .textInputAutocapitalization(.never)
@@ -783,7 +833,7 @@ struct DesignSettingsTab: View {
                     }
                 }
 
-                // 3. Дизайн, Фон и Glow
+                // 4. Дизайн, Фон и Glow
                 Section("Фон и дизайн виджета") {
                     Picker("Стиль фона", selection: $config.style) {
                         ForEach(WidgetStyleMode.allCases) { mode in
@@ -816,16 +866,6 @@ struct DesignSettingsTab: View {
                     }
                     .pickerStyle(.segmented)
                 }
-
-                // 4. Поделиться с другом
-                Section("Поделиться расписанием") {
-                    if let jsonData = try? JSONEncoder().encode(schedule),
-                       let jsonText = String(data: jsonData, encoding: .utf8) {
-                        ShareLink(item: jsonText, subject: Text("Моё расписание GlassSchedule")) {
-                            Label("Отправить расписание другу", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                }
             }
             .navigationTitle("Настройки")
             .sheet(isPresented: $showProfileSheet) {
@@ -836,7 +876,7 @@ struct DesignSettingsTab: View {
                             TextField("Класс (например, 9Б)", text: $draftClass)
                         }
                     }
-                    .navigationTitle("Вход в профиль")
+                    .navigationTitle("Профиль")
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Отмена") { showProfileSheet = false }
@@ -851,6 +891,125 @@ struct DesignSettingsTab: View {
                     }
                 }
             }
+            .sheet(isPresented: $showImportSheet) {
+                NavigationStack {
+                    Form {
+                        Section("Вставь код от друга") {
+                            TextField("GLASS1:... или 6-значный код (A7K9P2)", text: $importCodeDraft, axis: .vertical)
+                                .lineLimit(3...6)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                    }
+                    .navigationTitle("Импорт пресета")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Отмена") { showImportSheet = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Применить") {
+                                let code = importCodeDraft
+                                showImportSheet = false
+                                Task { await handleImport(raw: code) }
+                            }
+                            .disabled(importCodeDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                }
+            }
+            .alert("GlassSchedule", isPresented: Binding(
+                get: { shareFeedback != nil },
+                set: { if !$0 { shareFeedback = nil } }
+            )) {
+                Button("Ок", role: .cancel) {}
+            } message: {
+                Text(shareFeedback ?? "")
+            }
+        }
+    }
+
+    private func makeBundle(includeSchedule: Bool, includeDesign: Bool) -> SharePresetBundle {
+        SharePresetBundle(
+            author: config.userName.isEmpty ? "Друг" : config.userName,
+            schedule: includeSchedule ? schedule : nil,
+            style: includeDesign ? config.style : nil,
+            accent: includeDesign ? config.accent : nil,
+            glowLevel: includeDesign ? config.glowLevel : nil,
+            onlyBefore15: includeDesign ? config.onlyBefore15 : nil
+        )
+    }
+
+    private func applyBundle(_ bundle: SharePresetBundle) {
+        if let sch = bundle.schedule { schedule = sch }
+        if let st = bundle.style { config.style = st }
+        if let ac = bundle.accent { config.accent = ac }
+        if let gl = bundle.glowLevel { config.glowLevel = gl }
+        if let b15 = bundle.onlyBefore15 { config.onlyBefore15 = b15 }
+    }
+
+    private func handleGoogleSignIn() async {
+        await MainActor.run { isCloudBusy = true }
+        defer { Task { @MainActor in isCloudBusy = false } }
+        do {
+            let res = try await SupabaseClient.signInWithGoogle()
+            await MainActor.run {
+                config.cloudEmail = res.email
+                config.cloudAccessToken = res.accessToken
+                shareFeedback = "Успешный вход через Google (\(res.email)) ✅"
+            }
+        } catch {
+            await MainActor.run { shareFeedback = error.localizedDescription }
+        }
+    }
+
+    private func handleCloudPublish() async {
+        guard let code = makeBundle(includeSchedule: true, includeDesign: true).encodeToShareCode() else { return }
+        await MainActor.run { isCloudBusy = true }
+        defer { Task { @MainActor in isCloudBusy = false } }
+        do {
+            let shortCode = try await SupabaseClient.publishPreset(
+                shareCode: code,
+                author: config.userName,
+                accessToken: config.cloudAccessToken
+            )
+            UIPasteboard.general.string = shortCode
+            await MainActor.run {
+                shareFeedback = "Облачный код создан и скопирован: \(shortCode)\n\nСкинь эти 6 символов другу — он введёт их в «Импортировать от друга»!"
+            }
+        } catch {
+            await MainActor.run { shareFeedback = error.localizedDescription }
+        }
+    }
+
+    private func handleImport(raw: String) async {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let bundle = SharePresetBundle.decode(from: trimmed) {
+            await MainActor.run {
+                applyBundle(bundle)
+                shareFeedback = "Пресет от «\(bundle.author)» применён! ✅"
+            }
+            return
+        }
+
+        // Если это 6-значный облачный код — пробуем загрузить из Supabase
+        if trimmed.count <= 10 {
+            do {
+                let payload = try await SupabaseClient.fetchPreset(shortCode: trimmed)
+                if let bundle = SharePresetBundle.decode(from: payload) {
+                    await MainActor.run {
+                        applyBundle(bundle)
+                        shareFeedback = "Облачный пресет от «\(bundle.author)» загружен! ✅"
+                    }
+                    return
+                }
+            } catch {
+                await MainActor.run { shareFeedback = error.localizedDescription }
+                return
+            }
+        }
+
+        await MainActor.run {
+            shareFeedback = "Не удалось прочитать код. Проверь, что скопировал строку полностью."
         }
     }
 

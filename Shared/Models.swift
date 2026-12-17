@@ -196,12 +196,39 @@ struct AppConfig: Codable, Equatable {
     var apiKey: String = ""
     var userName: String = ""
     var userClass: String = ""
+    var cloudEmail: String = ""
+    var cloudAccessToken: String = ""
     var style: WidgetStyleMode = .dark
     var accent: AccentPreset = .red
     var glowLevel: GlowLevel = .medium
     var onlyBefore15: Bool = false
     var widgetDayOffset: Int = 0 // 0 = сегодня/авто, +1..+5 = просмотр других дней кнопками < >
     var widgetShowFullSchedule: Bool = false // true = раскрыто всё расписание дня прямо на виджете
+}
+
+// MARK: - Share Preset Bundle (Дизайн + Расписание без личного API-ключа)
+
+struct SharePresetBundle: Codable {
+    var author: String
+    var schedule: ScheduleData?
+    var style: WidgetStyleMode?
+    var accent: AccentPreset?
+    var glowLevel: GlowLevel?
+    var onlyBefore15: Bool?
+
+    static let prefix = "GLASS1:"
+
+    func encodeToShareCode() -> String? {
+        guard let data = try? JSONEncoder().encode(self) else { return nil }
+        return Self.prefix + data.base64EncodedString()
+    }
+
+    static func decode(from raw: String) -> SharePresetBundle? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let payload = trimmed.hasPrefix(Self.prefix) ? String(trimmed.dropFirst(Self.prefix.count)) : trimmed
+        guard let data = Data(base64Encoded: payload) else { return nil }
+        return try? JSONDecoder().decode(SharePresetBundle.self, from: data)
+    }
 }
 
 // MARK: - Schedule Engine (Уроки, Перемены, "Скоро урок" за 3 мин)
